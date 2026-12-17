@@ -19,7 +19,7 @@
     <binary>dstx-gui</binary>
   </provides>
   <releases>
-    <release version="0.7.2" date="2026-04-29">
+    <release version="0.8.1" date="2026-04-29">
       <description>
         <p>First stable release</p>
       </description>
