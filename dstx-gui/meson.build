@@ -21,7 +21,7 @@
 # - Handle Flatpak-specific options and internationalization
 
 project('dstx-gui', 'vala', 'c',
-    version: '0.1.0',
+    version: '0.7.2',
     meson_version: '>= 0.50.0',
     license: 'GPL3',
     default_options: [

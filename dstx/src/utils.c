@@ -423,6 +423,28 @@ void controller_to_slot_config(slot_config_t *cfg, const controller_t *ctrl) {
 // INPUT NODE DISCOVERY (evdev)
 // ========================================================================
 
+int dstx_hid_controller_type(uint16_t vendor, uint16_t product) {
+    switch (vendor) {
+        case 0x054c: // Sony
+            if (product == 0x05c4 || product == 0x09cc || product == 0x0ba0)
+                return TYPE_DS4;
+            if (product == 0x0ce6 || product == 0x0df2)
+                return TYPE_DUALSENSE;
+            break;
+        case 0x057e: // Nintendo
+            if (product == 0x2009 || product == 0x2017)
+                return TYPE_NSW_PRO;
+            break;
+        case 0x20d6: // PowerA
+            if (product == 0xa713) // PowerA NSW wired controller
+                return TYPE_NSW_PRO;
+            break;
+        default:
+            break;
+    }
+    return -1;
+}
+
 int discover_all_input_nodes(const char *hidraw_path, char paths[][PATH_MAX], int max_nodes) {
     const char *hid_name = strrchr(hidraw_path, '/');
     if (hid_name) hid_name++; else hid_name = hidraw_path;

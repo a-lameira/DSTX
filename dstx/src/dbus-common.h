@@ -31,7 +31,7 @@
 #define BRIDGE_NAME "org.dstx.Bridge"
 #define BRIDGE_PATH "/org/dstx/Bridge"
 #define BRIDGE_INTERFACE "org.dstx.Bridge"
-#define DSTX_CORE_VERSION "0.8.0"
+#define DSTX_CORE_VERSION "0.7.2"
 
 /* Rate limiting configuration */
 #define TELEMETRY_MIN_INTERVAL_US 16666   /* 60 Hz max */

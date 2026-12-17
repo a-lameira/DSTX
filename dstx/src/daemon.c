@@ -122,13 +122,7 @@ static void try_register_control(const char *path, pthread_t *threads) {
     }
     close(fd_check);
 
-    int type = -1;
-    if (info.vendor == 0x054c) { 
-        if (info.product == 0x09cc || info.product == 0x05c4) type = TYPE_DS4;
-        else if (info.product == 0x0ce6) type = TYPE_DUALSENSE;
-    } else if (info.vendor == 0x057e && info.product == 0x2009) { 
-        type = TYPE_NSW_PRO;
-    }
+    int type = dstx_hid_controller_type(info.vendor, info.product);
     
     if (type == -1) return;
 

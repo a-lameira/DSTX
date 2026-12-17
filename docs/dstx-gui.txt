@@ -174,7 +174,7 @@ back from the daemon.
 - Provides global preference methods (theme mode, language, auto‑start,
   auto‑save status, core version check).
 - Checks system service version: compares daemon’s reported version with
-  `SystemServiceManager.get_expected_version()` (currently "0.7.0"). If
+  `SystemServiceManager.get_expected_version()` (currently "0.7.2"). If
   outdated, it triggers the `UpdateDialog`.
 
 4.7 SettingsUIBuilder (src/managers/settings-ui-builder.vala)

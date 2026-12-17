@@ -461,6 +461,8 @@ double get_monotonic_time_sec(void);
 uint64_t get_monotonic_time_us(void);          // for watchdog
 ssize_t safe_write(int fd, const void *buf, size_t count); // full write
 int discover_all_input_nodes(const char *hidraw_path, char paths[][PATH_MAX], int max_nodes);
+// Map a HID vendor/product pair to a controller type (TYPE_*), or -1 if unsupported.
+int dstx_hid_controller_type(uint16_t vendor, uint16_t product);
 void controller_to_slot_config(slot_config_t *cfg, const controller_t *ctrl);
 void slot_config_to_controller(const slot_config_t *cfg, controller_t *ctrl);
 

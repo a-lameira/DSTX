@@ -38,7 +38,7 @@ namespace Dstx.Widgets {
             var about = new Adw.AboutDialog() {
                 application_name = "DSTX",
                 application_icon = "dstx",
-                version = "0.7.0",
+                version = "0.7.2",
                 developer_name = "The DSTX Team",
                 copyright = "© 2026 André Lameira",
                 license_type = Gtk.License.GPL_3_0,
