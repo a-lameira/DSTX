@@ -175,12 +175,90 @@ static inline bool should_log_rumble(nsw_context_t *ctx)
 }
 
 /**
- * nsw_find_evdev_device - Finds the NSW Pro evdev device
- * @param slot: Pointer to slot (to fill input_nodes)
+ * nsw_read_event_id - Reads the USB vendor/product IDs exposed by an evdev node
+ * through sysfs. This allows matching controllers by VID/PID instead of relying
+ * on the (driver-dependent) evdev name, e.g. for the PowerA NSW wired model.
+ */
+static bool nsw_read_event_id(const char *event_name, uint16_t *vendor, uint16_t *product)
+{
+    char path[PATH_MAX];
+    unsigned v = 0, p = 0;
+    FILE *f;
+
+    snprintf(path, sizeof(path), "/sys/class/input/%s/device/id/vendor", event_name);
+    f = fopen(path, "r");
+    if (!f) return false;
+    if (fscanf(f, "%x", &v) != 1) {
+        fclose(f);
+        return false;
+    }
+    fclose(f);
+
+    snprintf(path, sizeof(path), "/sys/class/input/%s/device/id/product", event_name);
+    f = fopen(path, "r");
+    if (!f) return false;
+    if (fscanf(f, "%x", &p) != 1) {
+        fclose(f);
+        return false;
+    }
+    fclose(f);
+
+    *vendor = (uint16_t)v;
+    *product = (uint16_t)p;
+    return true;
+}
+
+/**
+ * nsw_event_is_controller - Checks whether an evdev node belongs to a supported
+ * Nintendo Switch controller. Preference is given to sysfs VID/PID; the evdev
+ * name heuristic is kept only as a fallback for kernels without id attributes.
+ */
+static bool nsw_event_is_controller(const char *event_name, const char *name, bool *has_id)
+{
+    uint16_t vendor, product;
+
+    if (nsw_read_event_id(event_name, &vendor, &product)) {
+        if (has_id) *has_id = true;
+        syslog(LOG_DEBUG, "NSW: Checking %s (%s) id %04x:%04x",
+               event_name, name, vendor, product);
+        return dstx_hid_controller_type(vendor, product) == TYPE_NSW_PRO;
+    }
+
+    if (has_id) *has_id = false;
+    if (strstr(name, "Pro Controller") != NULL) return true;
+    if (strstr(name, "Nintendo") != NULL && strstr(name, "Controller") != NULL) return true;
+    return false;
+}
+
+/**
+ * nsw_find_evdev_device - Finds the NSW evdev device
+ * @param slot: Pointer to slot (uses input_nodes discovered from its hidraw)
  * @return file descriptor of the device, or -1 if not found
  */
 static int nsw_find_evdev_device(controller_t *slot)
 {
+    syslog(LOG_INFO, "NSW: Looking for Switch controller device...");
+
+    // Prefer the input nodes associated with this hidraw device in sysfs.
+    // This is exact and does not depend on the evdev product name.
+    if (slot) {
+        for (int i = 0; i < slot->num_input_nodes; i++) {
+            const char *node_path = slot->input_nodes[i].path;
+            const char *node_name = slot->input_nodes[i].name;
+
+            if (strstr(node_path, "event") == NULL) continue;
+            if (strstr(node_name, "IMU") != NULL) continue;
+
+            int fd = open(node_path, O_RDWR | O_NONBLOCK);
+            if (fd < 0) continue;
+
+            syslog(LOG_INFO, "NSW: Using associated event node: %s - %s",
+                   node_path, node_name);
+            return fd;
+        }
+    }
+
+    // Fallback: scan /dev/input and match by sysfs VID/PID (or legacy name).
     DIR *dir = opendir("/dev/input");
     if (!dir) {
         syslog(LOG_ERR, "NSW: Could not open /dev/input");
@@ -188,11 +266,6 @@ static int nsw_find_evdev_device(controller_t *slot)
     }
 
     struct dirent *entry;
-    int found_fd = -1;
-    int event_index = 0;
-
-    syslog(LOG_INFO, "NSW: Looking for Pro Controller device...");
-
     while ((entry = readdir(dir)) != NULL) {
         if (strncmp(entry->d_name, "event", 5) != 0)
             continue;
@@ -203,58 +276,43 @@ static int nsw_find_evdev_device(controller_t *slot)
         int fd = open(path, O_RDWR | O_NONBLOCK);
         if (fd < 0) continue;
 
-        // Get device name
         char name[256];
         if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) < 0) {
             close(fd);
             continue;
         }
 
-        // Check if it's a Pro Controller (ignore IMU devices)
-        bool is_pro_controller = false;
-        
-        if (strstr(name, "Pro Controller") != NULL && strstr(name, "IMU") == NULL) {
-            is_pro_controller = true;
-        } else if (strstr(name, "Nintendo") != NULL && 
-                   strstr(name, "Controller") != NULL &&
-                   strstr(name, "IMU") == NULL) {
-            is_pro_controller = true;
+        // Ignore IMU-only event nodes (they share the controller's VID/PID).
+        if (strstr(name, "IMU") != NULL) {
+            close(fd);
+            continue;
         }
 
-        if (is_pro_controller) {
+        bool has_id = false;
+        if (nsw_event_is_controller(entry->d_name, name, &has_id)) {
             syslog(LOG_INFO, "NSW: Found: %s - %s", path, name);
-            
-            // Store in SHM for future reference
-            if (slot && event_index < MAX_INPUT_NODES) {
-                snprintf(slot->input_nodes[event_index].path, PATH_MAX, "%s", path);
-                
-                int len = snprintf(slot->input_nodes[event_index].name, 
-                                   sizeof(slot->input_nodes[event_index].name), 
-                                   "%s", name);
-                if (len >= (int)sizeof(slot->input_nodes[event_index].name)) {
-                    syslog(LOG_DEBUG, "NSW: Device name truncated");
-                }
-                
-                slot->num_input_nodes = event_index + 1;
+
+            // Store in SHM for future reference when the daemon did not already.
+            if (slot && slot->num_input_nodes == 0 && MAX_INPUT_NODES > 0) {
+                snprintf(slot->input_nodes[0].path, PATH_MAX, "%s", path);
+                size_t copylen = strnlen(name, sizeof(slot->input_nodes[0].name) - 1);
+                memcpy(slot->input_nodes[0].name, name, copylen);
+                slot->input_nodes[0].name[copylen] = '\0';
+                slot->num_input_nodes = 1;
             }
-            
-            found_fd = fd;
-            event_index++;
-            break; // Take only the first non-IMU device
-        } else {
-            close(fd);
+
+            closedir(dir);
+            return fd;
         }
+
+        if (!has_id)
+            syslog(LOG_DEBUG, "NSW: Ignoring %s (%s)", path, name);
+        close(fd);
     }
 
     closedir(dir);
-    
-    if (found_fd >= 0) {
-        syslog(LOG_INFO, "NSW: Event device found (fd=%d)", found_fd);
-    } else {
-        syslog(LOG_ERR, "NSW: No Pro Controller device found");
-    }
-    
-    return found_fd;
+    syslog(LOG_ERR, "NSW: No supported controller event device found");
+    return -1;
 }
 
 /**
