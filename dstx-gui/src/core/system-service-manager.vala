@@ -172,7 +172,7 @@ namespace Dstx.Core {
         // ==================== VERSIONING ====================
 
         public static string get_expected_version() {
-            return "0.7.2";  // Must be synchronized with the D-Bus bridge version
+            return "0.8.1";  // Must be synchronized with the D-Bus bridge version
         }
 
         public static int compare_versions(string a, string b) {
